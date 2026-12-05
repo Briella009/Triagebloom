@@ -40,6 +40,13 @@ SCENARIOS = {
     "command_sam_esentutl": "credential_access/host/cmd_sam_copy_esentutl.zip",
     "command_lsass_dump": "credential_access/host/cmd_lsass_memory_dumpert_syscalls.zip",
     "command_sharpview": "execution/host/cmd_sharpview_pcre_net.zip",
+    # Phase 2: purposefully selected command-line techniques supported by the
+    # detector. Added AFTER seeing phase-1 results; never pool into a blind test.
+    "targeted_bitsadmin": "defense_evasion/host/cmd_bitsadmin_download_psh_script.zip",
+    "targeted_mshta_js": "defense_evasion/host/cmd_mshta_javascript_getobject_sct.zip",
+    "targeted_mshta_vbs": "defense_evasion/host/cmd_mshta_vbscript_execute_psh.zip",
+    "targeted_regsvr32": "defense_evasion/host/empire_launcher_sct_regsvr32.zip",
+    "targeted_psh_mshta": "defense_evasion/host/psh_mshta_html_application_execution.zip",
 }
 
 
@@ -106,6 +113,7 @@ def download(path):
 def parse_capture(raw, scenario):
     counts = Counter()
     converted = []
+    schema_examples = []
     with zipfile.ZipFile(BytesIO(raw)) as zf:
         members = [m for m in zf.infolist()
                    if m.filename.lower().endswith((".json", ".jsonl", ".ndjson"))]
@@ -126,6 +134,14 @@ def parse_capture(raw, scenario):
             counts["nonobject_records"] += 1
             continue
         data = get_data(item)
+        if len(schema_examples) < 2:
+            schema_examples.append({
+                "top_level_keys": sorted(map(str, item.keys()))[:45],
+                "EventData_type": type(item.get("EventData")).__name__,
+                "EventData_keys": sorted(map(str, data.keys()))[:45],
+                "message_exists": bool(pick(item, "Message", "message")),
+                "raw_event_type": type(item.get("Event")).__name__,
+            })
         command = get_command(item, data)
         if not command:
             counts["without_command_line"] += 1
@@ -150,7 +166,7 @@ def parse_capture(raw, scenario):
         }
         converted.append(event)
         counts["adapted_process_events"] += 1
-    return counts, converted
+    return counts, converted, schema_examples
 
 
 def main():
@@ -160,7 +176,7 @@ def main():
     results = []
     for name, path in SCENARIOS.items():
         raw, url = download(path)
-        counts, converted = parse_capture(raw, name)
+        counts, converted, schema_examples = parse_capture(raw, name)
         started = perf_counter()
         if converted:
             normalized = normalise_rows(converted)
@@ -184,7 +200,9 @@ def main():
             "source_url": url,
             "archive_sha256": sha256(raw).hexdigest(),
             "archive_size_bytes": len(raw),
+            "cohort": "targeted_phase_2" if name.startswith("targeted_") else "initial_phase_1",
             "counts": dict(counts),
+            "schema_examples": schema_examples,
             "rules_observed": dict(Counter(f.rule_id for f in findings)),
             "elapsed_seconds_single_run": round(elapsed, 6),
         })
@@ -197,7 +215,7 @@ def main():
         "python": platform.python_version(),
         "platform": platform.platform(),
         "profile": "balanced",
-        "selection_policy": "Six named lab captures fixed before scoring; no after-the-fact substitutions",
+        "selection_policy": "Phase 1: six initial captures; phase 2: five purposively selected supported-binary captures chosen after phase-1 schema results. Cohorts reported separately, no accuracy metrics or pooled generalization.",
         "results": results,
         "limitations": [
             "Scenario context is not independent event-level ground truth.",
