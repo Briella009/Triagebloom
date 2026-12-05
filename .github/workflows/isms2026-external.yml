@@ -1,0 +1,31 @@
+name: ISMS 2026 external telemetry evaluation
+
+on:
+  push:
+    branches:
+      - research/isms2026-external-evaluation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate-otrf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install TriageBloom package
+        run: python -m pip install -e .
+      - name: Run pinned OTRF exploratory evaluation
+        run: python scripts/research_mordor_eval.py --output evaluation/external/isms2026-mordor.json
+      - name: Save reproducibility result bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isms2026-otrf-evaluation
+          path: evaluation/external/isms2026-mordor.json
+          if-no-files-found: warn
